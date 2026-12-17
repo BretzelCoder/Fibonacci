@@ -1,0 +1,9 @@
+[package]
+name = "fibonacci-rust"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Fibonacci caching-strategy comparator — native Rust CLI, mirror of the C++20 stack"
+
+[dependencies]
+num-bigint = "0.4.6"

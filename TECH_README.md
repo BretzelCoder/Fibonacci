@@ -3,7 +3,7 @@
 Documentation d'installation, de configuration et d'exécution du dépôt.
 Pour la description fonctionnelle et algorithmique de la partie Python, voir [README.md](README.md).
 
-Le dépôt contient **quatre stacks indépendantes** qui traitent le même sujet (comparaison de stratégies de cache sur le calcul de F(n)) :
+Le dépôt contient **cinq stacks indépendantes** qui traitent le même sujet (comparaison de stratégies de cache sur le calcul de F(n)) :
 
 | Stack | Emplacement | Rôle |
 |-------|-------------|------|
@@ -11,6 +11,7 @@ Le dépôt contient **quatre stacks indépendantes** qui traitent le même sujet
 | .NET 9 + Vue 3 | [fibonacci-dotnet/](fibonacci-dotnet/) | API REST + SPA de visualisation |
 | Java 21 + Spring Boot 3 | [fibonacci-java/](fibonacci-java/) | API REST + interface rendue serveur (Thymeleaf) |
 | C++20 natif | [fibonacci-cpp/](fibonacci-cpp/) | CLI native + bibliothèque, suite GoogleTest |
+| Rust natif | [fibonacci-rust/](fibonacci-rust/) | CLI native + bibliothèque, tests intégrés `cargo test` |
 
 Le dossier [openspec/](openspec/) contient les specs et propositions de changement (pipeline *spec-driven development*) ; il ne fait pas partie du code exécutable.
 
@@ -41,6 +42,14 @@ Le dossier [openspec/](openspec/) contient les specs et propositions de changeme
 | Compilateur C++20 avec `std::format` | MSVC (VS 2022 recommandé), GCC 13+ ou Clang 17+ (testé en Clang 22.1.8) | `cl` / `g++ --version` / `clang++ --version` |
 
 Détails et remarque sur le SDK Windows : [§6.2](#62-installation).
+
+### Stack Rust
+| Outil | Version | Vérification |
+|-------|---------|--------------|
+| Rust | stable 1.85+ (edition 2024, testé en 1.100.1) | `rustc --version` |
+| Cargo | fourni avec rustup | `cargo --version` |
+
+Installation : [rustup.rs](https://rustup.rs). La dépendance unique (`num-bigint`) est téléchargée automatiquement au premier `cargo build`, à la version exacte figée par le `Cargo.lock` versionné.
 
 ### Stack .NET / Vue
 | Outil | Version | Vérification |
@@ -442,7 +451,7 @@ Il faut un compilateur C++20 avec `std::format`, et **CMake ≥ 3.28**. Boost.Mu
 | Outil | Version | Remarque |
 |-------|---------|----------|
 | CMake | 3.28+ | `cmake --version` |
-| MSVC | Visual Studio 2022 / Build Tools | charge de travail **« Développement Desktop en C++ »**, qui inclut le **SDK Windows** (voir §7) |
+| MSVC | Visual Studio 2022 / Build Tools | charge de travail **« Développement Desktop en C++ »**, qui inclut le **SDK Windows** (voir §8) |
 | GCC / Clang | 13+ / 17+ | pour `std::format` |
 
 Testé en **Clang 22.1.8** (zig 0.17.1, Windows x64, Debug et Release). Le chemin **MSVC a été validé** avec MSVC 19.52 (Build Tools 18, SDK 10.0.26100, Debug et Release, 99/99 tests) après correction d'un test à référence pendante (voir §6.7).
@@ -460,7 +469,7 @@ Quand CMake est installé avec les Build Tools, il n'est pas dans le `PATH` d'un
 
 3. **VS Code** : ouvrir le projet depuis l'invite Native Tools (`code .`) — le terminal intégré hérite alors de l'environnement MSVC. Sinon, utiliser la commande de l'option 2 dans le terminal intégré.
 
-À partir de là, `cmake --version` doit répondre ; sinon, voir le §7.
+À partir de là, `cmake --version` doit répondre ; sinon, voir le §8.
 
 ### 6.3 Exécution
 
@@ -531,7 +540,98 @@ Options CMake : `-DFIBONACCI_BUILD_TESTS=OFF` évite de télécharger GoogleTest
 
 ---
 
-## 7. Dépannage
+## 7. Stack Rust natif
+
+Variante **native, sans runtime ni serveur**, miroir de la stack C++ : une bibliothèque (`fibonacci_rust`), une CLI et une suite de tests intégrée à Cargo. Mêmes bornes (`MAX_N = 5000` / `MAX_N_NAIVE = 35`), mêmes quatre algorithmes, même déroulé de rapport que `MyFibonacciTest.py` et la CLI C++.
+
+### 7.1 Structure
+
+```
+fibonacci-rust/
+├── Cargo.toml                    # edition 2024, dépendance unique num-bigint
+├── Cargo.lock                    # versions exactes figées (versionné)
+├── src/
+│   ├── lib.rs                    # #![deny(warnings)] + racine du crate
+│   ├── constants.rs              # MAX_N, MAX_N_NAIVE, WORKER_STACK_BYTES
+│   ├── error.rs                  # OutOfRange (« n must be between 0 and 5000, was 5001. »)
+│   ├── models.rs                 # CacheStats, AlgorithmResult, ComputeResponse
+│   ├── algorithm.rs              # trait Algorithm (compute = garde + délégation)
+│   ├── cache.rs                  # FibonacciCache (HashMap + compteurs hits/misses)
+│   ├── algorithms/               # 4 implémentations
+│   ├── service.rs                # orchestration + mesure (horloge injectable)
+│   ├── report.rs                 # rendu du rapport (flux injectables)
+│   ├── cli.rs                    # prompt interactif / argument, parse i64
+│   └── main.rs                   # assemblage uniquement
+└── tests/
+    └── agreement.rs              # concordance des 4 implémentations (0..=30)
+```
+
+Toute la logique vit dans la bibliothèque ; `main.rs` n'assemble rien d'autre que les flux std. `cli::run` et `print_report` prennent des `Write` en paramètre : les tests couvrent les vrais chemins de code sans lancer de processus.
+
+### 7.2 Installation
+
+Uniquement **rustup** (donc `rustc` + `cargo`). Pas d'étape supplémentaire :
+
+```powershell
+cd fibonacci-rust
+cargo build --release
+```
+
+### 7.3 Exécution
+
+```powershell
+cd fibonacci-rust
+cargo run --release -- 30        # non interactif
+cargo run --release              # interactif : « Enter n (default: 30): »
+.\target\release\fibonacci-rust.exe 5000    # binaire direct
+```
+
+Le rapport reprend la structure de la CLI Python et de la CLI C++ : résultat (abrévié au-delà de 40 chiffres en `20 premiers…20 derniers (N digits)`, comme la vue Java), temps à la nanoseconde, statistiques de cache, contrôle d'intégrité, comparaisons deux à deux, résumé. Les erreurs (`n < 0`, `n > 5000`, entrée non entière) sortent sur `stderr` avec le code 1, avec les mêmes messages que la stack C++.
+
+### 7.4 Algorithmes
+
+| `name` | Libellé | Temps | Espace | Limite |
+|--------|---------|-------|--------|--------|
+| `recursive` | Naive Recursive | O(2^n) | O(n) | n ≤ 35, sur demande |
+| `memoized` | Memoized (hash-map cache) | O(n) | O(n) | n ≤ 5 000 |
+| `iterative` | Iterative | O(n) | O(1) | n ≤ 5 000 |
+| `fast-doubling` | Fast Doubling | O(log n) | O(1) | n ≤ 5 000 |
+
+Points propres à Rust :
+
+- **Grands entiers** : `num_bigint::BigUint` (dépendance unique du crate). F(93) est le dernier terme dans un `u64` ; F(5000) compte 1045 chiffres. La récursion naïve calcule en `u64` pur, comme en C++ : elle mesure le coût de la récursion elle-même.
+- **Contrat commun** : `Algorithm::compute` (méthode fournie, non redéfinissable) valide `0 <= n <= max_n()` une seule fois puis délègue à `do_compute`. Les implémentations ne répètent pas la garde — même forme que le wrapper C++.
+- **Récursion mémoïsée sans état partagé** : le cache est **possédé** par `MemoizedAlgorithm` et la récursion passe par `&mut self`. Ni `RefCell`/`Mutex` (mutabilité intérieure), ni `Rc`/`Arc` (comptage de références), ni `unsafe` : le borrow checker suffit.
+- **Ordre de récursion garanti** : `self.memoized(n - 1) + self.memoized(n - 2)` est une expression unique **déterministe** — Rust évalue les opérandes de `+` de gauche à droite. C'est la différence avec le C++, où le même code a dû être éclaté en deux instructions car l'ordre d'évaluation des opérandes de `+` n'y est pas défini.
+- **Fast doubling** : itératif, parcours des bits de `n` du plus fort au plus faible (identités de doubling), comme la stack C++.
+
+### 7.5 Le cache
+
+`FibonacciCache` est une `HashMap<i32, BigUint>` dont chaque `find` compte un *hit* ou un *miss* — la même comptabilité que `functools.lru_cache`, `IMemoryCache`, Caffeine et la table C++. Un calcul à froid de F(30) donne **`Hits=28, Misses=31`** sur les cinq stacks (les tests le vérifient de chaque côté).
+
+- Le service appelle `reset_cache()` avant chaque mesure : temps mesuré = calcul à froid, compteurs = ce calcul seul.
+- Hors service, le cache persiste : rejouer `compute(30)` sur le même objet coûte un hit de plus.
+- Le cache n'est pas thread-safe ; le service est mono-thread par construction (le thread worker ne fait qu'exécuter la passe de mesures).
+
+### 7.6 Profondeur de récursion
+
+À froid, `memoized(5000)` descend sur 5 000 niveaux ; sous Windows, la pile de 1 Mo du thread principal ne suffit pas en Debug. Le service exécute donc les algorithmes sur un **thread dédié de 16 Mo** (`std::thread::Builder::stack_size`, constante `WORKER_STACK_BYTES` dans `constants.rs`, modifiable dans le code), le thread principal ne faisant que `join`. C'est l'équivalent Rust du `/STACK:16000000` côté C++ et du thread à pile de 32 Mo côté Java.
+
+### 7.7 Tests
+
+```powershell
+cd fibonacci-rust
+cargo test                 # debug
+cargo test --release       # release (ce que fait la CI d'un clone propre)
+```
+
+67 tests : valeurs de référence (0, 1, 10, 55, F(93) exact, 209 chiffres à n=1000, 1045 à n=5000), accord des quatre algorithmes sur 0..=30, bornes et messages d'erreur, comptage hits/misses (28/31 à froid, warm, reset, isolation par instance), comportement du service (ordre d'exécution, algorithmes ignorés, concordance, sélection du plus rapide avec une **horloge scriptée**, récursion pleine profondeur sans débordement de pile), formatage du rapport, parsing et déroulé de la CLI.
+
+Les avertissements cassent la build : `#![deny(warnings)]` aux deux racines de crate, l'équivalent Rust de `-Werror` / `/WX`. C'est volontaire, comme partout ailleurs dans le dépôt. Les versions de dépendances sont figées par le `Cargo.lock` versionné, l'homologue des empreintes FetchContent de la stack C++.
+
+---
+
+## 8. Dépannage
 
 | Symptôme | Cause probable | Correctif |
 |----------|----------------|-----------|
@@ -546,10 +646,12 @@ Options CMake : `-DFIBONACCI_BUILD_TESTS=OFF` évite de télécharger GoogleTest
 | C++ : `rc` introuvable, `kernel32.lib` introuvable, ou `could not find any instance of Visual Studio` | SDK Windows absent (le dossier `Windows Kits\10` est vide) : les Build Tools sont installés sans la charge C++ complète | dans Visual Studio Installer, ajouter **« Développement Desktop en C++ »** (ou le composant *SDK Windows 10/11*), puis ouvrir un *Developer PowerShell* |
 | C++ : `The CXX compiler identification is unknown` / `nmake` introuvable | aucun compilateur détecté, CMake retombe sur NMake | lancer depuis un *Developer PowerShell for VS*, ou préciser `-G Ninja` / `-G "Visual Studio 17 2022"` |
 | C++ : la première configuration est longue | téléchargement de Boost (~150 Mo) | normal, une seule fois par dossier `build/` |
+| Rust : `link.exe introuvable` / erreurs de liaison MSVC | toolchain MSVC sans environnement Visual Studio chargé | lancer depuis un *Developer PowerShell for VS*, ou installer les Build Tools avec la charge « Développement Desktop en C++ » (rustup cible `x86_64-pc-windows-msvc` par défaut) |
+| Rust : `no compatible target` / toolchain absente | rustup non installé ou toolchain stable absente | `rustup default stable` puis vérifier `rustc --version` |
 | `Activate.ps1` bloqué | politique d'exécution PowerShell | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` |
 
 ---
 
-## 8. Éléments non versionnés
+## 9. Éléments non versionnés
 
-`bin/`, `obj/`, `target/`, `build/` (C++), `node_modules/`, `dist/`, `__pycache__/`, `.venv/`, `fibonacci_history.json` et `launchSettings.json` sont ignorés (voir [.gitignore](.gitignore), [fibonacci-dotnet/.gitignore](fibonacci-dotnet/.gitignore), [fibonacci-java/.gitignore](fibonacci-java/.gitignore) et [fibonacci-cpp/.gitignore](fibonacci-cpp/.gitignore)). Une installation propre passe donc toujours par `pip install`, `dotnet restore`, `npm install`, `mvnw verify` et `cmake -S . -B build`.
+`bin/`, `obj/`, `target/` (Java, Rust), `build/` (C++), `node_modules/`, `dist/`, `__pycache__/`, `.venv/`, `fibonacci_history.json` et `launchSettings.json` sont ignorés (voir [.gitignore](.gitignore), [fibonacci-dotnet/.gitignore](fibonacci-dotnet/.gitignore), [fibonacci-java/.gitignore](fibonacci-java/.gitignore), [fibonacci-cpp/.gitignore](fibonacci-cpp/.gitignore) et [fibonacci-rust/.gitignore](fibonacci-rust/.gitignore)). Une installation propre passe donc toujours par `pip install`, `dotnet restore`, `npm install`, `mvnw verify`, `cmake -S . -B build` et `cargo build`.

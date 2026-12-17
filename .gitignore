@@ -22,7 +22,7 @@ dist/
 build/
 *.egg-info/
 
-# Java / Maven
+# Java / Maven / Rust (Cargo)
 target/
 
 # IDE
