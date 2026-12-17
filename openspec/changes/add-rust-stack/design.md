@@ -122,9 +122,12 @@ supply chain as small as the C++ stack's.
 
 ## Open Questions
 
-- Should the stack-size constant stay a code constant (D5) or become a
-  runtime option (`--stack-bytes` CLI flag)? The C++ stack uses a CMake
-  option; a CLI flag would diverge. Default: code constant.
-- Should `automated-testing` and `gui-usage-history` receive their real
-  Purpose sections while this stack lands? Same open question as the C++
-  change.
+(none — both raised during review were resolved)
+
+- ~~Stack size as a code constant or a CLI flag?~~ **Resolved: code
+  constant** (D5 stands), keeping the CLI surface minimal and aligned with
+  the C++ stack's build-time option.
+- ~~Give `automated-testing` and `gui-usage-history` their real Purpose
+  sections while this stack lands?~~ **Resolved: yes, in a dedicated
+  PR** — kept out of this change, which stays focused on the new
+  capability.
