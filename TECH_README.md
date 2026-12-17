@@ -3,13 +3,14 @@
 Documentation d'installation, de configuration et d'exécution du dépôt.
 Pour la description fonctionnelle et algorithmique de la partie Python, voir [README.md](README.md).
 
-Le dépôt contient **trois stacks indépendantes** qui traitent le même sujet (comparaison de stratégies de cache sur le calcul de F(n)) :
+Le dépôt contient **quatre stacks indépendantes** qui traitent le même sujet (comparaison de stratégies de cache sur le calcul de F(n)) :
 
 | Stack | Emplacement | Rôle |
 |-------|-------------|------|
 | Python | racine du dépôt | CLI + interface Flet, 4 implémentations, suite pytest |
 | .NET 9 + Vue 3 | [fibonacci-dotnet/](fibonacci-dotnet/) | API REST + SPA de visualisation |
 | Java 21 + Spring Boot 3 | [fibonacci-java/](fibonacci-java/) | API REST + interface rendue serveur (Thymeleaf) |
+| C++20 natif | [fibonacci-cpp/](fibonacci-cpp/) | CLI native + bibliothèque, suite GoogleTest |
 
 Le dossier [openspec/](openspec/) contient les specs et propositions de changement (pipeline *spec-driven development*) ; il ne fait pas partie du code exécutable.
 
@@ -32,6 +33,14 @@ Le dossier [openspec/](openspec/) contient les specs et propositions de changeme
 |-------|---------|--------------|
 | JDK | 21 (LTS, testé en 21.0.12.1 Microsoft) | `java -version` |
 | Maven | non requis — le wrapper `mvnw` est versionné | `mvn -version` (facultatif) |
+
+### Stack C++
+| Outil | Version | Vérification |
+|-------|---------|--------------|
+| CMake | 3.28+ | `cmake --version` |
+| Compilateur C++20 avec `std::format` | MSVC (VS 2022 recommandé), GCC 13+ ou Clang 17+ (testé en Clang 22.1.8) | `cl` / `g++ --version` / `clang++ --version` |
+
+Détails et remarque sur le SDK Windows : [§6.2](#62-installation).
 
 ### Stack .NET / Vue
 | Outil | Version | Vérification |
@@ -404,7 +413,125 @@ Le classement est donc **indicatif, pas un benchmark**. Une mesure rigoureuse su
 
 ---
 
-## 6. Dépannage
+## 6. Stack C++20 natif
+
+Variante **native, sans runtime ni serveur** : une bibliothèque, une CLI et une suite GoogleTest. Elle reproduit le comportement de `MyFibonacciTest.py` (même déroulé, mêmes messages d'erreur, mêmes bornes `MAX_N = 5000` / `MAX_N_NAIVE = 35`) et les mêmes quatre algorithmes que les stacks Java et .NET.
+
+### 6.1 Structure
+
+```
+fibonacci-cpp/
+├── CMakeLists.txt                # C++20, -Wall -Wextra -Wpedantic -Wconversion -Werror (/W4 /WX sous MSVC)
+├── include/fibonacci/            # API publique (en-têtes)
+│   ├── algorithm.hpp             # Algorithm + CacheAwareAlgorithm (interfaces)
+│   ├── fibonacci_cache.hpp       # table de mémoïsation + compteurs hits/misses
+│   ├── *_algorithm.hpp           # 4 implémentations
+│   ├── fibonacci_service.hpp     # orchestration + mesure (horloge injectable)
+│   ├── report.hpp / cli.hpp      # affichage et boucle de la CLI
+│   └── models.hpp, constants.hpp, big_int.hpp, cache_stats.hpp
+├── src/                          # implémentations + main.cpp
+└── tests/                        # GoogleTest (99 tests)
+```
+
+La logique vit dans la bibliothèque `fibonacci_core` ; `main.cpp` ne fait que l'assembler. `cli::run` et `print_report` prennent des flux en paramètre, ce qui les rend testables sans lancer de processus.
+
+### 6.2 Installation
+
+Il faut un compilateur C++20 avec `std::format`, et **CMake ≥ 3.28**. Boost.Multiprecision et GoogleTest sont téléchargés automatiquement à la première configuration (versions et empreintes SHA-256 figées dans les `CMakeLists.txt`). Le dépôt Boost fait environ 150 Mo ; il n'est téléchargé qu'une fois par dossier `build/`.
+
+| Outil | Version | Remarque |
+|-------|---------|----------|
+| CMake | 3.28+ | `cmake --version` |
+| MSVC | Visual Studio 2022 / Build Tools | charge de travail **« Développement Desktop en C++ »**, qui inclut le **SDK Windows** (voir §7) |
+| GCC / Clang | 13+ / 17+ | pour `std::format` |
+
+Testé en **Clang 22.1.8** (zig 0.17.1, Windows x64, Debug et Release). Le chemin **MSVC a été validé** avec MSVC 19.52 (Build Tools 18, SDK 10.0.26100, Debug et Release, 99/99 tests) après correction d'un test à référence pendante (voir §6.7).
+
+#### Ouvrir un terminal configuré (MSVC)
+
+Quand CMake est installé avec les Build Tools, il n'est pas dans le `PATH` d'un terminal ordinaire (PowerShell, cmd, VS Code) : `cl`, `rc` et les bibliothèques du SDK non plus. Trois options :
+
+1. **Invite dédiée** : lancer « x64 Native Tools Command Prompt for VS » depuis le menu Démarrer — tout y est préchargé, les commandes du §6.3 fonctionnent directement.
+2. **Depuis un terminal ordinaire** : charger l'environnement dans la même commande :
+
+   ```powershell
+   cmd /c '"C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat" && cmake -S . -B build && cmake --build build --config Release'
+   ```
+
+3. **VS Code** : ouvrir le projet depuis l'invite Native Tools (`code .`) — le terminal intégré hérite alors de l'environnement MSVC. Sinon, utiliser la commande de l'option 2 dans le terminal intégré.
+
+À partir de là, `cmake --version` doit répondre ; sinon, voir le §7.
+
+### 6.3 Exécution
+
+Des raccourcis dans `fibonacci-cpp/` enchaînent tout, y compris le chargement de l'environnement MSVC quand il manque (option 2 du §6.2). Ils se positionnent dans leur propre dossier et se lancent donc depuis la racine du dépôt comme depuis `fibonacci-cpp/` :
+
+```powershell
+.\fibonacci-cpp\build.cmd        # cmake -S . -B build + cmake --build build --config Release
+.\fibonacci-cpp\test.cmd         # ctest -C Release --output-on-failure (refuse si pas de build/)
+.\fibonacci-cpp\run.cmd 30       # lance la CLI (invite interactive si n est omis)
+```
+
+Les arguments éventuels sont transmis à l'outil sous-jacent : `build.cmd --clean-first`, `test.cmd -R ServiceTest`, etc.
+
+Équivalent sans script, à la main :
+
+```powershell
+cd fibonacci-cpp
+cmake -S . -B build
+cmake --build build --config Release
+.\build\Release\fibonacci_cli.exe        # interactif : demande n (défaut : 30)
+.\build\Release\fibonacci_cli.exe 5000   # non interactif
+```
+
+Avec un générateur mono-configuration (Ninja, Makefiles), ajouter `-DCMAKE_BUILD_TYPE=Release` à la première commande ; l'exécutable est alors directement dans `build/`. Pour comparer les algorithmes, utiliser **Release** : en Debug, les temps reflètent surtout l'absence d'optimisation.
+
+La sortie a la même structure que celle de la CLI Python (résultat, temps, statistiques de cache, contrôle d'intégrité, comparaisons deux à deux, résumé). Les temps sont affichés à la nanoseconde, la résolution de `std::chrono::steady_clock`, car un `0.000003` à la précision Python écraserait les écarts.
+
+### 6.4 Algorithmes
+
+| `name` | Libellé | Temps | Espace | Limite |
+|--------|---------|-------|--------|--------|
+| `recursive` | Naive Recursive | O(2^n) | O(n) | n ≤ 35, sur demande |
+| `memoized` | Memoized (hash-map cache) | O(n) | O(n) | n ≤ 5 000 |
+| `iterative` | Iterative | O(n) | O(1) | n ≤ 5 000 |
+| `fast-doubling` | Fast Doubling | O(log n) | O(1) | n ≤ 5 000 |
+
+Points propres à C++ :
+
+- **Grands entiers** : `boost::multiprecision::cpp_int` (`BigInt`), car F(93) est le dernier terme qui tient dans un `uint64_t` et F(5000) compte 1045 chiffres. La récursion naïve, bornée à n ≤ 35, calcule en `uint64_t` pour mesurer le coût de la récursion elle-même et non celui de l'arithmétique multiprécision.
+- **Fast doubling** : parcourt les bits de n du plus fort au plus faible, sans récursion (les stacks Java et .NET récursent sur n/2). C'est l'équivalent de `sympy.fibonacci` côté Python.
+- **Contrat commun** : `Algorithm::compute` (non virtuelle) rejette `n < 0` et `n > max_n()` avec `std::out_of_range`, puis délègue à `do_compute`. Les implémentations n'ont pas à répéter la garde.
+
+### 6.5 Le cache
+
+C'est le cœur pédagogique du dépôt. `FibonacciCache` est une `std::unordered_map<int, BigInt>` dont chaque `find` compte un *hit* ou un *miss* : la même comptabilité que `functools.lru_cache`. Un calcul à froid de F(30) donne donc **`Hits=28, Misses=31`** en Python comme en C++ (les tests le vérifient).
+
+- Le service appelle `reset_cache()` avant chaque mesure : le temps mesuré est toujours celui d'un calcul à froid, et les compteurs ne décrivent que ce calcul.
+- Hors service, le cache persiste d'un appel à l'autre : relancer `compute(30)` sur le même objet ne coûte qu'un hit supplémentaire (`Hits=29, Misses=31`).
+- `memoized(n)` évalue **explicitement** `n-1` puis `n-2` dans deux instructions. En C++, les opérandes de `+` ne sont pas séquencés : écrire `memoized(n-1) + memoized(n-2)` laisserait le compilateur choisir l'ordre, donc la forme de la récursion.
+- Le cache n'est pas thread-safe ; le service, mono-thread, n'en a pas besoin.
+
+### 6.6 Profondeur de récursion
+
+À froid, `memoized(5000)` descend sur 5 000 niveaux. Sous Windows, la pile par défaut (1 Mo) ne suffit pas en Debug. La cible CMake `fibonacci_deep_stack` demande donc **16 Mo** à l'éditeur de liens (`/STACK` sous MSVC, `--stack` sous MinGW) et se propage à tout exécutable qui lie `fibonacci_core`. Linux et macOS donnent 8 Mo au thread principal, ce qui suffit. C'est l'équivalent de `sys.setrecursionlimit` côté Python et du thread à pile de 32 Mo côté Java. La taille se règle avec `-DFIBONACCI_STACK_BYTES=<octets>`.
+
+### 6.7 Tests
+
+```powershell
+cd fibonacci-cpp
+ctest --test-dir build -C Release --output-on-failure
+```
+
+99 tests GoogleTest : valeurs de référence (calculées avec l'implémentation Python), accord des quatre algorithmes, bornes, comptage hits/misses, comportement du service (ordre des résultats, algorithmes ignorés, détection de désaccord, sélection du plus rapide avec une **horloge scriptée** pour des temps déterministes), formatage du rapport, analyse des entrées de la CLI.
+
+Options CMake : `-DFIBONACCI_BUILD_TESTS=OFF` évite de télécharger GoogleTest ; `-DFIBONACCI_WARNINGS_AS_ERRORS=OFF` désactive `-Werror` / `/WX` (utile avec un compilateur plus récent que ceux testés).
+
+> Comme pour les autres stacks, les avertissements cassent la build (`-Werror` / `/WX`). C'est volontaire.
+
+---
+
+## 7. Dépannage
 
 | Symptôme | Cause probable | Correctif |
 |----------|----------------|-----------|
@@ -416,10 +543,13 @@ Le classement est donc **indicatif, pas un benchmark**. Une mesure rigoureuse su
 | Java : `release version 21 not supported` | JDK antérieur à 21 sur le PATH | installer un JDK 21 et pointer `JAVA_HOME` dessus |
 | Java : port 8080 déjà occupé | autre application | `.\mvnw spring-boot:run "-Dspring-boot.run.arguments=--server.port=9090"` |
 | Java : `mvnw` refusé sous PowerShell | script non exécutable / chemin | lancer `.\mvnw` depuis `fibonacci-java/`, pas `mvnw` seul |
+| C++ : `rc` introuvable, `kernel32.lib` introuvable, ou `could not find any instance of Visual Studio` | SDK Windows absent (le dossier `Windows Kits\10` est vide) : les Build Tools sont installés sans la charge C++ complète | dans Visual Studio Installer, ajouter **« Développement Desktop en C++ »** (ou le composant *SDK Windows 10/11*), puis ouvrir un *Developer PowerShell* |
+| C++ : `The CXX compiler identification is unknown` / `nmake` introuvable | aucun compilateur détecté, CMake retombe sur NMake | lancer depuis un *Developer PowerShell for VS*, ou préciser `-G Ninja` / `-G "Visual Studio 17 2022"` |
+| C++ : la première configuration est longue | téléchargement de Boost (~150 Mo) | normal, une seule fois par dossier `build/` |
 | `Activate.ps1` bloqué | politique d'exécution PowerShell | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` |
 
 ---
 
-## 7. Éléments non versionnés
+## 8. Éléments non versionnés
 
-`bin/`, `obj/`, `target/`, `node_modules/`, `dist/`, `__pycache__/`, `.venv/`, `fibonacci_history.json` et `launchSettings.json` sont ignorés (voir [.gitignore](.gitignore), [fibonacci-dotnet/.gitignore](fibonacci-dotnet/.gitignore) et [fibonacci-java/.gitignore](fibonacci-java/.gitignore)). Une installation propre passe donc toujours par `pip install`, `dotnet restore`, `npm install` et `mvnw verify`.
+`bin/`, `obj/`, `target/`, `build/` (C++), `node_modules/`, `dist/`, `__pycache__/`, `.venv/`, `fibonacci_history.json` et `launchSettings.json` sont ignorés (voir [.gitignore](.gitignore), [fibonacci-dotnet/.gitignore](fibonacci-dotnet/.gitignore), [fibonacci-java/.gitignore](fibonacci-java/.gitignore) et [fibonacci-cpp/.gitignore](fibonacci-cpp/.gitignore)). Une installation propre passe donc toujours par `pip install`, `dotnet restore`, `npm install`, `mvnw verify` et `cmake -S . -B build`.
