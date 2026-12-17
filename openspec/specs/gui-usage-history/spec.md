@@ -1,7 +1,11 @@
 # gui-usage-history Specification
 
 ## Purpose
-TBD - created by archiving change gui-usage-history. Update Purpose after archive.
+The usage memory of the Python stack's Flet GUI: every successful
+computation is recorded as a history entry that distinguishes a user-chosen
+naive-recursive run from a run forced past its bound, persists across GUI
+restarts in a JSON file, and can be reviewed on demand from the GUI.
+
 ## Requirements
 ### Requirement: A history entry is recorded for each successful GUI computation
 The system SHALL record one history entry each time the Flet GUI

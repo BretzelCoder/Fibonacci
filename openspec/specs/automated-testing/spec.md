@@ -1,7 +1,13 @@
 # automated-testing Specification
 
 ## Purpose
-TBD - created by archiving change add-pytest-suite. Update Purpose after archive.
+The pytest safety net of the Python stack at the repo root: automated tests
+verifying that the four algorithms (`fibonacci_recursive`,
+`fibonacci_memoized`, `fibonacci_iterative`, `fibonacci_sympy`) return
+correct and mutually consistent results, reject invalid input, agree on the
+memoized cache hit/miss accounting, produce valid timings through
+`measure_execution`, and behave as specified through the service layer.
+
 ## Requirements
 ### Requirement: Algorithm correctness is verified by automated tests
 The system SHALL provide automated tests verifying that
